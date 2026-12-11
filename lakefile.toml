@@ -1,0 +1,9 @@
+name = "categorical-persistence-defect-budget"
+version = "0.1.0"
+defaultTargets = ["Module", "Challenge"]
+
+[[lean_lib]]
+name = "Module"
+
+[[lean_lib]]
+name = "Challenge"

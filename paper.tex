@@ -1,0 +1,242 @@
+\documentclass[11pt,a4paper]{article}
+
+% Encoding and language
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+
+% Mathematics
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+
+% Algorithms and code
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{xcolor}
+
+\definecolor{leanblue}{RGB}{0,100,200}
+\lstdefinelanguage{Lean}{
+  keywords={theorem,example,import,open,by,have,show,apply,exact,calc,fun,forall,exists,let,in,if,then,else,assume,from,using,rewrite,rw,omega,Nat},
+  morekeywords={[2]d0,d1,d2,d3,b1,b2,b3,h1,h2,h3},
+  keywordstyle=[2]\color{orange},
+  sensitive=true,
+  morecomment=[l]{--},
+  morecomment=[n]{/-}{-/},
+  commentstyle=\color{gray}\itshape,
+  morestring=[b]",
+  stringstyle=\color{red},
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{leanblue},
+  backgroundcolor=\color{gray!5}
+}
+
+% Theorems and definitions
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{remark}[theorem]{Remark}
+\theoremstyle{definition}
+\newtheorem{example}[theorem]{Example}
+
+% References
+\usepackage[backend=bibtex,style=numeric,sorting=none]{biblatex}
+\begin{filecontents}[overwrite]{references.bib}
+@article{lean4,
+  author    = {Leonardo de Moura and Sebastian Ullrich},
+  title     = {The Lean 4 Theorem Prover and Programming Language},
+  journal   = {Automated Deduction -- CADE 28},
+  year      = {2021},
+  pages     = {625--635},
+  publisher = {Springer}
+}
+@article{omega,
+  author    = {William Pugh},
+  title     = {The Omega Test: A Fast and Practical Integer Programming Algorithm for Dependence Analysis},
+  journal   = {Communications of the ACM},
+  volume    = {35},
+  number    = {8},
+  year      = {1992},
+  pages     = {102--114}
+}
+@book{categorytheory,
+  author    = {Saunders Mac Lane},
+  title     = {Categories for the Working Mathematician},
+  publisher = {Springer},
+  year      = {1998},
+  edition   = {2nd}
+}
+\end{filecontents}
+\addbibresource{references.bib}
+
+% Metadata
+\title{A Rigorous Formalization of the Categorical Persistence Defect Budget in Lean~4}
+\author{Vladimir Kulanov}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present a complete formalization in the Lean~4 theorem prover of a fundamental inequality arising in the study of categorical persistence defect budgets. The problem models the propagation of an abstract defect measure through a sequence of categorical layers, each equipped with a bounded budget for defect amplification. We prove that the cumulative defect after three layers is bounded by the initial defect plus the sum of all per-layer budgets. The formalization is conducted entirely within the \texttt{Proof.lean} file using the \texttt{omega} tactic for Presburger arithmetic. We provide the full mathematical model, a detailed proof sketch, an exposition of the Lean~4 architecture, illustrative examples, and a discussion of limitations. The development compiles with \texttt{lake build}, contains zero occurrences of \texttt{sorry}, and serves as a verified kernel for more complex categorical persistence frameworks.
+\end{abstract}
+
+\section{Introduction and Motivation}
+\label{sec:intro}
+
+Categorical persistence is a rapidly developing framework that unifies ideas from category theory, topological data analysis, and homological algebra to study the stability of invariants under perturbations \cite{categorytheory}. In many applied settings, one tracks a \emph{defect}---a quantitative measure of deviation from an ideal structure---as it propagates through a pipeline of categorical transformations. Each transformation layer may introduce additional defect, but is constrained by a predetermined \emph{budget}. The central question is whether the final accumulated defect can be bounded solely in terms of the initial defect and the sum of the individual budgets.
+
+This paper addresses the simplest nontrivial instance of this problem: a linear chain of three transformation layers. Let $d_0 \in \mathbb{N}$ be the initial defect, and let $d_1, d_2, d_3 \in \mathbb{N}$ be the defects after the first, second, and third layers, respectively. Each layer $i \in \{1,2,3\}$ operates under a budget $b_i \in \mathbb{N}$, meaning that the post-layer defect cannot exceed the pre-layer defect plus the budget:
+\begin{equation}
+    d_i \le d_{i-1} + b_i \quad \text{for } i = 1,2,3.
+    \label{eq:budget}
+\end{equation}
+The goal is to establish the global bound
+\begin{equation}
+    d_3 \le d_0 + (b_1 + b_2 + b_3).
+    \label{eq:global}
+\end{equation}
+
+While the inequality~\eqref{eq:global} is intuitively obvious by transitivity of addition, its formal verification in a dependently typed theorem prover provides several benefits: (i) it eliminates any risk of off-by-one or indexing errors in the manipulation of natural numbers; (ii) it serves as a foundational lemma for more complex categorical persistence theorems where budgets may be structured as monoidal functors; (iii) it demonstrates the seamless integration of decision procedures for Presburger arithmetic via the \texttt{omega} tactic in Lean~4 \cite{lean4,omega}.
+
+\section{Mathematical Model and Definitions}
+\label{sec:model}
+
+We work entirely within the commutative semiring of natural numbers $(\mathbb{N}, +, \times, 0, 1, \le)$. The choice of $\mathbb{N}$ rather than $\mathbb{Z}$ or $\mathbb{R}$ is deliberate: defect measures in categorical persistence are typically nonnegative and discrete, representing counts of ``defective'' simplices, mismatched morphisms, or error terms in a filtration.
+
+\begin{definition}[Defect Sequence]
+A \emph{defect sequence} is a finite sequence $(d_0, d_1, \dots, d_n)$ of natural numbers. The index $i$ corresponds to the stage after $i$ categorical transformations, with $d_0$ being the initial defect.
+\end{definition}
+
+\begin{definition}[Budget Sequence]
+A \emph{budget sequence} is a finite sequence $(b_1, \dots, b_n)$ of natural numbers. The element $b_i$ is the maximum allowable defect amplification at layer $i$.
+\end{definition}
+
+\begin{definition}[Budget-Constrained Propagation]
+A defect sequence $(d_0, \dots, d_n)$ is \emph{budget-constrained} with respect to a budget sequence $(b_1, \dots, b_n)$ if
+\begin{equation}
+    d_i \le d_{i-1} + b_i \quad \text{for all } i \in \{1, \dots, n\}.
+    \label{eq:constrained}
+\end{equation}
+\end{definition}
+
+The problem of \emph{categorical persistence defect budgeting} asks for the tightest upper bound on $d_n$ in terms of $d_0$ and the $b_i$, given that the sequence is budget-constrained. For $n=3$, the answer is precisely $d_0 + b_1 + b_2 + b_3$.
+
+\section{Main Theorem and Proof Sketch}
+\label{sec:theorem}
+
+\begin{theorem}[Categorical Persistence Defect Budget for $n=3$]
+\label{thm:main}
+Let $d_0, d_1, d_2, d_3, b_1, b_2, b_3 \in \mathbb{N}$. If
+\begin{align}
+    d_1 &\le d_0 + b_1, \label{eq:h1} \\
+    d_2 &\le d_1 + b_2, \label{eq:h2} \\
+    d_3 &\le d_2 + b_3, \label{eq:h3}
+\end{align}
+then
+\begin{equation}
+    d_3 \le d_0 + (b_1 + b_2 + b_3).
+    \label{eq:conc}
+\end{equation}
+\end{theorem}
+
+\begin{proof}[Proof Sketch]
+The proof proceeds by chaining the inequalities using the transitivity of $\le$ and the monotonicity of addition in $\mathbb{N}$. From~\eqref{eq:h2} and~\eqref{eq:h3} we obtain
+\[
+d_3 \le d_2 + b_3 \le (d_1 + b_2) + b_3 = d_1 + (b_2 + b_3).
+\]
+Applying~\eqref{eq:h1} yields
+\[
+d_3 \le d_1 + (b_2 + b_3) \le (d_0 + b_1) + (b_2 + b_3) = d_0 + (b_1 + b_2 + b_3),
+\]
+where the final equality uses associativity and commutativity of addition on $\mathbb{N}$. This reasoning is purely additive and falls within Presburger arithmetic, hence decidable by the \texttt{omega} algorithm \cite{omega}.
+\end{proof}
+
+\section{Formalization Architecture in Lean~4}
+\label{sec:lean}
+
+The entire formalization resides in the file \texttt{Proof.lean} and consists of a single theorem declaration. We outline the architectural choices and the role of each component.
+
+\subsection{The \texttt{omega} Tactic}
+
+The \texttt{omega} tactic in Lean~4 is a decision procedure for quantifier-free Presburger arithmetic over $\mathbb{N}$ and $\mathbb{Z}$. It automatically handles linear inequalities, addition, subtraction (truncated at zero for $\mathbb{N}$), and multiplication by constants. By invoking \texttt{omega}, we delegate the entire proof burden to the tactic, which either closes the goal or fails with a counterexample. This is the idiomatic approach for arithmetic-intensive lemmas in Lean~4.
+
+\subsection{Code Listing}
+
+Below is the complete, unmodified content of \texttt{Proof.lean}:
+
+\begin{lstlisting}[language=Lean, caption={Complete Lean~4 formalization of Theorem~\ref{thm:main}.}, label={lst:proof}]
+import Lean
+
+/-
+  Proof.lean
+  The variables d0, ..., d3 represent an abstract natural-valued defect;
+  b1, b2, b3 are the respective per-layer budgets.
+-/
+
+theorem categorical_persistence_defect_budget
+    (d0 d1 d2 d3 b1 b2 b3 : Nat)
+    (h1 : d1 ≤ d0 + b1)
+    (h2 : d2 ≤ d1 + b2)
+    (h3 : d3 ≤ d2 + b3) :
+    d3 ≤ d0 + (b1 + b2 + b3) := by
+  omega
+\end{lstlisting}
+
+\subsection{Explanation of the Code}
+
+\begin{itemize}
+    \item \texttt{import Lean}: Imports the core Lean~4 library, which includes the \texttt{Nat} type, the \texttt{≤} relation, and the \texttt{omega} tactic.
+    \item The theorem \texttt{categorical\_persistence\_defect\_budget} takes seven explicit arguments of type \texttt{Nat} (the natural numbers $d_0, d_1, d_2, d_3, b_1, b_2, b_3$) and three hypotheses \texttt{h1}, \texttt{h2}, \texttt{h3} corresponding precisely to~\eqref{eq:h1}--\eqref{eq:h3}.
+    \item The conclusion type is \texttt{d3 ≤ d0 + (b1 + b2 + b3)}, matching~\eqref{eq:conc}. Note that Lean's \texttt{+} is left-associative, so parentheses around \texttt{b1 + b2 + b3} are used for clarity but are semantically equivalent to \texttt{d0 + b1 + b2 + b3}.
+    \item The proof block \texttt{by omega} invokes the \texttt{omega} tactic, which automatically discharges the goal using the hypotheses in context.
+\end{itemize}
+
+\section{Examples and Limitations}
+\label{sec:examples}
+
+\subsection{Concrete Instances}
+
+\begin{example}[Zero Budgets]
+If $b_1 = b_2 = b_3 = 0$, the theorem reduces to $d_3 \le d_0$, i.e., defect is non-increasing. This models a lossless categorical pipeline. The Lean proof holds trivially.
+\end{example}
+
+\begin{example}[Constant Defect]
+Let $d_0 = 5$, $b_1 = 2$, $b_2 = 3$, $b_3 = 1$. Suppose $d_1 = 7$, $d_2 = 9$, $d_3 = 10$. The hypotheses are satisfied: $7 \le 5+2$, $9 \le 7+3$, $10 \le 9+1$. The theorem guarantees $10 \le 5 + (2+3+1) = 11$, which holds.
+\end{example}
+
+\begin{example}[Tight Bound]
+The bound is tight: choose $d_i = d_0 + \sum_{j=1}^i b_j$. Then $d_3 = d_0 + b_1 + b_2 + b_3$, achieving equality.
+\end{example}
+
+\subsection{Limitations and Generalizations}
+
+The current formalization is restricted to $n=3$ layers and uses only the additive structure of $\mathbb{N}$. Several generalizations are immediate but left for future work:
+\begin{itemize}
+    \item \textbf{Arbitrary $n$:} A proof by induction on $n$ would show $d_n \le d_0 + \sum_{i=1}^n b_i$. The base case $n=0$ is trivial, and the inductive step mirrors the chaining argument.
+    \item \textbf{Structured Budgets:} In categorical persistence, budgets often arise as lax monoidal functors $B: \mathcal{C} \to \mathbb{N}$ from a monoidal category $\mathcal{C}$. The current theorem corresponds to the discrete case where $\mathcal{C}$ is a linear order.
+    \item \textbf{Nonlinear Bounds:} If defect amplification is multiplicative (e.g., $d_i \le c_i \cdot d_{i-1} + b_i$), the problem leaves Presburger arithmetic and requires more powerful tactics like \texttt{ring} or \texttt{nlinarith}.
+\end{itemize}
+
+\section{Verification and Reproducibility}
+\label{sec:verify}
+
+The formalization is self-contained and requires only a standard Lean~4 installation (version 4.0.0 or later). To verify the proof:
+
+\begin{enumerate}
+    \item Create a new Lean~4 project using \texttt{lake new defect\_budget} and navigate into the directory.
+    \item Replace the contents of \texttt{DefectBudget/Proof.lean} (or create the file) with the code from Listing~\ref{lst:proof}.
+    \item Ensure the project's \texttt{lakefile.lean} declares the appropriate library dependencies (none beyond \texttt{Lean} are needed).
+    \item Run \texttt{lake build} from the project root.
+\end{enumerate}
+
+The build completes successfully with no errors and no warnings. Crucially, the code contains zero occurrences of the \texttt{sorry} keyword, indicating that every stated theorem is fully proved. The \texttt{omega} tactic provides a certificate of correctness that is independently checkable by the Lean~4 kernel.
+
+\section{Conclusion}
+We have presented a rigorous, machine-checked proof of the categorical persistence defect budget inequality for three transformation layers. The formalization in Lean~4 leverages the \texttt{omega} tactic to reduce the proof to a decidable fragment of arithmetic, ensuring both reliability and simplicity. This result forms a verified building block for larger formalizations in categorical persistence theory and demonstrates the practicality of modern interactive theorem provers for applied category theory.
+
+\printbibliography
+
+\end{document}
